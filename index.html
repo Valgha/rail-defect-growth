@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rail defect growth demo</title>
+<meta name="claude:search" content="A working demo that links repeat ultrasonic rail tests, classes them OBS or IMR by the RDSO manual, and predicts which OBS defects will become IMR. All built-in data is simulated. Load a CSV to try other data.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);--soft:light-dark(#666,#9c9c9c);--grid:light-dark(#e7e7e7,#303030);--axis:light-dark(#c2c2c2,#474747);--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--pick:light-dark(#fff6c2,#3a3410);--board:#ffd21f;--crit:#dc3c3d;--good:light-dark(#006c10,#53c556)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:28px max(5vw,16px)}.in{max-width:1240px;margin:auto}
+.board{background:var(--board);color:#111}.board a{color:#111}
+h1{font-size:clamp(30px,4.4vw,48px);line-height:1.08;margin:10px 0 8px;max-width:27ch;font-weight:700}
+h2{font-size:22px;line-height:1.25;margin:0 0 6px}h3{font-size:16px;margin:18px 0 6px}.src{margin-top:24px}p{max-width:70ch;margin:0 0 12px}.soft{color:var(--soft)}
+.where{display:flex;flex-wrap:wrap;gap:6px 18px;font-weight:600}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:18px}
+.bar label{font-size:14px;font-weight:600;display:grid;gap:4px}
+select,button,.file{font:inherit;min-height:44px;padding:8px 14px;border:1.5px solid #111;border-radius:6px;background:#fff;color:#111;cursor:pointer}
+button.main{background:#111;color:#fff}:focus-visible,.file:focus-within{outline:3px solid #257de0;outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}.bar label.file{display:inline-flex;align-items:center;font-size:16px;font-weight:400}
+#msg{min-height:1.5em;margin:10px 0 0;font-weight:600}
+svg{display:block;width:100%;overflow:visible}svg text{fill:var(--soft);font-size:13px}svg text.b{fill:var(--ink);font-weight:600}
+.two{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:36px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th{font-weight:600;color:var(--soft);font-size:13px;text-align:left;vertical-align:bottom}
+th,td{padding:9px 8px;border-bottom:1px solid var(--grid)}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tbody tr[tabindex]{cursor:pointer}tbody tr[tabindex]:hover{background:light-dark(#f5f5f5,#242424)}tr[aria-selected=true]{background:var(--pick)!important}
+.over{color:var(--crit);font-weight:600}.yes{color:var(--ink);font-weight:600}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--soft);margin:6px 0}.key i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.rows{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:12px 14px;align-items:center;margin:14px 0}.rows div.b{display:flex;align-items:center;gap:8px}.rows div.b i{height:22px;border-radius:0 4px 4px 0}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}.tabs button{background:var(--bg);color:var(--ink);border-color:var(--axis)}.tabs [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+ol{padding-left:22px;margin:0;max-width:70ch}li{margin-bottom:8px}.line{border-top:1px solid var(--grid)}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);padding:8px 10px;border-radius:6px;font-size:14px;line-height:1.4;max-width:240px;white-space:pre-line}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.band{padding-block:22px}th,td{padding:8px 4px}table{font-size:14px}.opt{display:none}.rows{grid-template-columns:minmax(0,1fr);gap:4px}.rows div.b{margin-bottom:8px}}
+</style></head><body>
+<header class="band board"><div class="in">
+<div class="where"><span id="place"></span><span id="notice"></span></div>
+<h1 id="head">Loading the test records</h1><p id="sub"></p>
+<div class="bar">
+<label for="ahead">Look ahead<select id="ahead"><option value="1">Next test</option><option value="3">Next 3 tests</option></select></label>
+<label for="line" id="lineBox" hidden>Track<select id="line"><option value="Double">Double or multiple line</option><option value="Single">Single line or D marked</option></select></label>
+<button class="main" id="reveal" aria-pressed="false">Show what really happened</button>
+<label class="file" for="csv">Load your CSV<input type="file" id="csv" accept=".csv,text/csv"></label>
+<button id="sample">Download sample CSV</button><button id="reset" hidden>Back to demo data</button>
+</div><p id="msg" role="status"></p></div></header>
+
+<section class="band"><div class="in"><h2>Where the risk is along the track</h2>
+<p class="soft">Each mark is a defect seen in the last two tests. Higher means more likely to need removal (IMR). Select one to see its history.</p>
+<svg id="map" role="img" aria-label="Defects along the track by chance of becoming IMR. The table below lists the highest."></svg></div></section>
+
+<section class="band line"><div class="in two">
+<div><h2>Priority list</h2><div class="tabs"><button id="tabnext" aria-pressed="true"></button><button id="tabover" aria-pressed="false"></button></div><p class="soft" id="tablenote"></p><div class="scroll"><table id="list"><thead></thead><tbody></tbody></table></div></div>
+<div><h2 id="dhead"></h2><p class="soft" id="dsub"></p><h3>Its path across the manual's chart</h3><svg id="plane" role="img" aria-label="Echo height and movement at each test, over the OBS and IMR zones. The table below lists the values."></svg>
+<h3>How close to IMR, with forecast</h3><svg id="chart" role="img" aria-label="Progress of the selected defect towards IMR against traffic, with forecast"></svg>
+<div class="key"><span><i style="background:var(--s1)"></i>Measured</span><span><i style="background:var(--s1);opacity:.25;border-radius:2px"></i>Likely range</span><span id="truthkey" hidden><i style="background:var(--s2)"></i>True state (simulated)</span></div>
+<div class="scroll"><table id="hist"><thead><tr><th>Test<th>Date<th class="n">Height, %<th class="n">Movement, %<th>Class</tr></thead><tbody></tbody></table></div></div>
+</div></section>
+
+<section class="band line"><div class="in two">
+<div><h2 id="scorehead"></h2><p class="soft" id="scoresub"></p><div class="rows" id="score"></div><p id="scorenote"></p></div>
+<div><h2>Does 70% really mean 70%?</h2><p class="soft">Predicted chance against how often defects really became IMR, on the same unseen simulated sections.</p>
+<table id="cal"><thead><tr><th>Group<th class="n">Defects<th class="n">Predicted<th class="n">Happened</tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<section class="band line"><div class="in two">
+<div><h2>How it works</h2><ol>
+<li><b>Lines up the tests.</b> The trolley's distance reading drifts by a few metres each time, so each run is shifted to fit the defects already known nearby.</li>
+<li><b>Joins readings of the same defect</b> on the same rail and probe, and corrects for a test where the machine read high or low.</li>
+<li><b>Applies the RDSO manual's charts</b> to give each reading its class, including the stricter rules on bridges and in tunnels and the 4 metre rule.</li>
+<li><b>Learns growth rates</b> for each kind of defect. A defect with few readings leans on its group; one with many speaks for itself.</li>
+<li><b>Checks its own past predictions</b> and widens or raises the forecast to match its misses.</li></ol></div>
+<div><h2>What this demo does not prove</h2><ol>
+<li>All built-in records are simulated. Accuracy on real railway data is unknown until it is tested there.</li>
+<li>The OBS and IMR rules are the manual's, but crack growth rates and the link from crack size to echo are assumptions.</li>
+<li>It covers only the 70 degree centre and gauge face probes. The normal, 37 and 45 degree probes and hand testing of welds are left out.</li>
+<li>It ranks defects for an engineer to review. It does not clear any rail as safe.</li>
+<li>It starts from recorded echo height and movement. It does not read raw scans.</li></ol></div>
+</div><p class="soft src">Class rules: RDSO Manual for Ultrasonic Testing of Rails and Welds, Revised 2022 up to ACS-2, Annexures II A and II B and paragraph 6.3.2. This demo is not affiliated with Indian Railways or RDSO.</p></div></section>
+<div id="tip" hidden></div>
+<script src="rules.js"></script><script src="simulate.js"></script><script src="engine.js"></script><script src="results.js"></script><script src="app.js"></script>
+</body></html>
